@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Input Tugas</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 16px; }
+    input, textarea, button { width: 100%; box-sizing: border-box; margin-bottom: 10px; padding: 10px; font-size: 16px; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; }
+    button:disabled { background: #94a3b8; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .card img { width: 100%; border-radius: 6px; margin-top: 8px; }
+    .card small { color: #666; }
+    #preview { max-width: 100%; display: none; margin-bottom: 10px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h2>Input Tugas</h2>
+
+  <form id="form">
+    <input type="text" id="judul" placeholder="Judul tugas" required>
+    <textarea id="deskripsi" placeholder="Deskripsi (opsional)" rows="3"></textarea>
+    <input type="file" id="foto" accept="image/*" required>
+    <img id="preview" alt="Preview">
+    <button type="submit" id="btn">Simpan</button>
+  </form>
+
+  <hr>
+  <h2>Daftar Postingan yang Telah Di-input</h2>
+  <div id="list">Memuat data...</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // ====== GANTI DENGAN DATA PROYEK SUPABASE KAMU ======
+    const SUPABASE_URL = 'https://XXXXXXXX.supabase.co';
+    const SUPABASE_KEY = 'ISI_ANON_PUBLIC_KEY';
+    // =====================================================
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const BUCKET = 'foto-tugas';
+
+    const form = document.getElementById('form');
+    const fotoInput = document.getElementById('foto');
+    const preview = document.getElementById('preview');
+    const list = document.getElementById('list');
+    const btn = document.getElementById('btn');
+
+    // Preview foto sebelum disimpan
+    fotoInput.addEventListener('change', () => {
+      const file = fotoInput.files[0];
+      if (file) {
+        preview.src = URL.createObjectURL(file);
+        preview.style.display = 'block';
+      }
+    });
+
+    // Escape teks agar aman ditampilkan
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // Tampilkan daftar tugas
+    async function loadData() {
+      const { data, error } = await db
+        .from('tugas')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        list.textContent = 'Gagal memuat data: ' + error.message;
+        return;
+      }
+      if (!data.length) {
+        list.textContent = 'Belum ada tugas.';
+        return;
+      }
+      list.innerHTML = data.map(t => `
+        <div class="card">
+          <b>${esc(t.judul)}</b><br>
+          <small>${new Date(t.created_at).toLocaleString('id-ID')}</small>
+          <p>${esc(t.deskripsi)}</p>
+          <img src="${esc(t.foto_url)}" alt="Foto tugas">
+        </div>
+      `).join('');
+    }
+
+    // Simpan tugas: upload foto -> simpan ke tabel -> refresh daftar
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      try {
+        const file = fotoInput.files[0];
+        const ext = file.name.split('.').pop();
+        const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+        const { error: upErr } = await db.storage.from(BUCKET).upload(path, file);
+        if (upErr) throw upErr;
+
+        const { data: pub } = db.storage.from(BUCKET).getPublicUrl(path);
+
+        const { error: insErr } = await db.from('tugas').insert({
+          judul: document.getElementById('judul').value,
+          deskripsi: document.getElementById('deskripsi').value,
+          foto_url: pub.publicUrl
+        });
+        if (insErr) throw insErr;
+
+        form.reset();
+        preview.style.display = 'none';
+        await loadData();
+      } catch (err) {
+        alert('Gagal menyimpan: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
